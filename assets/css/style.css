@@ -451,3 +451,36 @@ body.dark {
     transition-duration:.01ms !important;
   }
 }
+
+.amount,.money-amount,.goal-saved-amount,.goal-target-amount,.reports-ranking li strong,.budget-ring span {
+  font-family:Inter,system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+.budget-ring {
+  --budget-ring-progress:0%;
+  background:conic-gradient(var(--budget-ring-color,#93bb4a) 0% var(--budget-ring-progress),#e3f3bc var(--budget-ring-progress) 100%);
+  border:0;
+  position:relative;
+}
+.budget-ring::before {
+  background:var(--card);
+  border-radius:50%;
+  content:"";
+  inset:8px;
+  position:absolute;
+}
+.budget-ring.over-budget {
+  --budget-ring-color:#cb4f47;
+  color:#b63e37;
+}
+.budget-ring span { position:relative; z-index:1; }
+.app-toast-container {
+  bottom:92px;
+  left:50%;
+  transform:translateX(-50%);
+  width:min(360px,calc(100vw - 32px));
+  z-index:990;
+}
+.app-toast-container .toast { width:100%; }
+.app-toast-container .toast-body { align-items:center; display:flex; gap:8px; }
+.toast-message { align-items:center; display:flex; flex:1; }

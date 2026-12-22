@@ -7,7 +7,16 @@ document.addEventListener('DOMContentLoaded', () => {
     && supabaseConfig.url.startsWith('https://')
     && supabaseConfig.publishableKey !== ''
     ? window.supabase.createClient(supabaseConfig.url, supabaseConfig.publishableKey, {
-      auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
+      auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true },
+      global: {
+        fetch: (input, init = {}) => {
+          const requestUrl = typeof input === 'string' || input instanceof URL ? input.toString() : input.url;
+          const requestMethod = init.method || (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET');
+          const forecastDataRead = requestMethod.toUpperCase() === 'GET'
+            && /\/rest\/v1\/(transactions|financial_profile)$/.test(new URL(requestUrl, window.location.href).pathname);
+          return window.fetch(input, { ...init, ...(forecastDataRead ? { cache: 'no-store' } : {}) });
+        }
+      }
     })
     : null;
   const storageKey = 'finora-transactions';
@@ -107,6 +116,21 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelector('.eyebrow').textContent = todayDate.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 
   const money = (value) => `${currencyConfig.symbol} ${Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const showToast = (message, isError = false) => {
+    const toastElement = document.getElementById('liveToast');
+    toastElement.querySelector('.toast-body').textContent = message;
+    const toastBody = toastElement.querySelector('.toast-body');
+    const icon = document.createElement('i');
+    icon.className = `fa-solid ${isError ? 'fa-circle-exclamation text-danger' : 'fa-circle-check text-success'} me-2`;
+    icon.setAttribute('aria-hidden', 'true');
+    const closeButton = document.createElement('button');
+    closeButton.type = 'button';
+    closeButton.className = 'btn-close';
+    closeButton.setAttribute('data-bs-dismiss', 'toast');
+    closeButton.setAttribute('aria-label', 'Close notification');
+    toastBody.replaceChildren(icon, document.createTextNode(message), closeButton);
+    bootstrap.Toast.getOrCreateInstance(toastElement, { autohide: true, delay: 5000 }).show();
+  };
   const readFiniteInput = (input) => {
     if (input.validity.badInput || input.value.trim() === '') return null;
     const value = Number(input.value);
@@ -878,7 +902,7 @@ document.addEventListener('DOMContentLoaded', () => {
           nameWrap.append(name, details);
 
           const amount = document.createElement('strong');
-          amount.className = `amount ${item.type === 'income' ? 'income-amount' : 'expense-amount'}`;
+          amount.className = `amount money-amount ${item.type === 'income' ? 'income-amount' : 'expense-amount'}`;
           amount.textContent = `${item.type === 'income' ? '+' : '-'}${money(item.amount)}`;
           const deleteButton = document.createElement('button');
           deleteButton.className = 'delete-transaction';
@@ -953,6 +977,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const amount = document.createElement('span');
       const limit = categoryLimitFor(category, getSelectedDateRange().monthCount);
       const overage = limit === null ? 0 : total - limit;
+      amount.className = 'money-amount';
       if (limit !== null && overage > 0.005) {
         row.className = 'over-budget-category';
         amount.className = 'category-budget-overrun';
@@ -1018,10 +1043,12 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('budgetPercent').innerHTML = activeBudgetLimit
       ? roundedPercent > 999 ? '999%+' : `${roundedPercent}<small>%</small>`
       : '—';
+    const budgetRing = document.getElementById('budgetRing');
+    budgetRing.style.setProperty('--budget-ring-progress', `${Math.min(100, Math.max(0, roundedPercent))}%`);
     const budgetProgress = document.getElementById('budgetProgress');
     budgetProgress.style.width = `${Math.min(100, percent)}%`;
     budgetProgress.classList.toggle('over-budget', overBudget);
-    document.getElementById('budgetRing').classList.toggle('over-budget', overBudget);
+    budgetRing.classList.toggle('over-budget', overBudget);
     const budgetOverrun = document.getElementById('budgetOverrun');
     budgetOverrun.textContent = overBudget ? `Over budget by ${money(overage)}` : '';
     budgetOverrun.classList.toggle('d-none', !overBudget);
@@ -1070,7 +1097,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const periodExpenses = expenseTransactions;
     const periodExpenseTotal = periodExpenses.reduce((sum, item) => sum + item.amount, 0);
     document.getElementById('todayTotal').textContent = money(periodExpenseTotal);
-    document.getElementById('timelineList').innerHTML = periodExpenses.length ? periodExpenses.slice().sort((a, b) => b.date.localeCompare(a.date) || (a.time || '').localeCompare(b.time || '')).map((item) => `<div class="timeline-item"><span class="timeline-time">${dateLabel(item.date)}${item.time ? ` · ${escapeHtml(item.time)}` : ''}</span><span class="timeline-dot"></span><div><strong>${escapeHtml(item.merchant)}</strong><small>${escapeHtml(item.category)}</small></div><b>${money(item.amount)}</b></div>`).join('') : '<div class="timeline-empty"><i class="fa-solid fa-sun"></i><span>No transactions this period.</span></div>';
+    document.getElementById('timelineList').innerHTML = periodExpenses.length ? periodExpenses.slice().sort((a, b) => b.date.localeCompare(a.date) || (a.time || '').localeCompare(b.time || '')).map((item) => `<div class="timeline-item"><span class="timeline-time">${dateLabel(item.date)}${item.time ? ` · ${escapeHtml(item.time)}` : ''}</span><span class="timeline-dot"></span><div><strong>${escapeHtml(item.merchant)}</strong><small>${escapeHtml(item.category)}</small></div><b class="money-amount">${money(item.amount)}</b></div>`).join('') : '<div class="timeline-empty"><i class="fa-solid fa-sun"></i><span>No transactions this period.</span></div>';
     const hasHealthData = periodTransactions.length > 0 && income > 0 && activeBudgetLimit !== null;
     const healthScore = document.getElementById('healthScore');
     const healthGrade = document.getElementById('healthGrade');
@@ -1329,9 +1356,7 @@ document.addEventListener('DOMContentLoaded', () => {
       );
       showSettingsMessage('editBudgetMessage', message);
       editBudgetModal.hide();
-      const toastElement = document.getElementById('liveToast');
-      toastElement.querySelector('.toast-body').textContent = message;
-      bootstrap.Toast.getOrCreateInstance(toastElement).show();
+      showToast('Budget updated.');
     } catch (error) {
       showSettingsMessage('editBudgetMessage', error.message || 'Could not save the budget.', true);
     } finally {
@@ -1405,6 +1430,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const label = document.createElement('span');
       label.textContent = name;
       const value = document.createElement('strong');
+      value.className = 'money-amount';
       value.textContent = money(amount);
       item.append(label, value);
       container.append(item);
@@ -1745,8 +1771,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const deadlineText = !targetDate ? 'No target date' : daysLeft < 0 ? `${Math.abs(daysLeft)} days overdue` : `${daysLeft} days left`;
       const summary = makeGoalElement('div', 'goal-summary');
       summary.append(
-        makeGoalElement('span', 'goal-saved-amount', `${money(saved)} saved`),
-        makeGoalElement('span', 'goal-target-amount', `of ${money(target)}`)
+        makeGoalElement('span', 'goal-saved-amount money-amount', `${money(saved)} saved`),
+        makeGoalElement('span', 'goal-target-amount money-amount', `of ${money(target)}`)
       );
       card.append(summary);
 
@@ -2042,8 +2068,7 @@ document.addEventListener('DOMContentLoaded', () => {
         renderTransactions();
         updateSummary();
       }
-      document.getElementById('liveToast').querySelector('.toast-body').innerHTML = '<i class="fa-solid fa-circle-check me-2"></i>Transaction deleted.';
-      bootstrap.Toast.getOrCreateInstance(document.getElementById('liveToast')).show();
+      showToast('Transaction deleted.');
     } catch (error) {
       button.disabled = false;
       alert(error.message || 'Could not delete this transaction.');
@@ -2266,14 +2291,31 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       await loadSupabaseTransactions();
       onboardingModal.hide();
-      document.getElementById('liveToast').querySelector('.toast-body').innerHTML = '<i class="fa-solid fa-circle-check me-2"></i>Your financial blueprint is ready.';
-      bootstrap.Toast.getOrCreateInstance(document.getElementById('liveToast')).show();
+      showToast('Financial blueprint saved.');
     } catch (error) { alert(error.message); }
   });
-  document.getElementById('refreshPrediction').addEventListener('click', async () => {
-    if (activeUser && location.protocol !== 'file:') await loadSupabaseTransactions();
-    else updateSummary();
-    bootstrap.Toast.getOrCreateInstance(document.getElementById('liveToast')).show();
+  const refreshPredictionButton = document.getElementById('refreshPrediction');
+  let predictionRefreshInProgress = false;
+  const refreshPredictionButtonMarkup = refreshPredictionButton.innerHTML;
+  refreshPredictionButton.addEventListener('click', async () => {
+    if (predictionRefreshInProgress) return;
+    predictionRefreshInProgress = true;
+    refreshPredictionButton.disabled = true;
+    refreshPredictionButton.setAttribute('aria-busy', 'true');
+    refreshPredictionButton.textContent = 'Refreshing…';
+    try {
+      if (activeUser && location.protocol !== 'file:') await loadSupabaseTransactions();
+      else updateSummary();
+      showToast('Prediction updated.');
+    } catch (error) {
+      console.error('Could not refresh the prediction.', error);
+      showToast('Could not refresh the prediction. Please try again.', true);
+    } finally {
+      predictionRefreshInProgress = false;
+      refreshPredictionButton.disabled = false;
+      refreshPredictionButton.removeAttribute('aria-busy');
+      refreshPredictionButton.innerHTML = refreshPredictionButtonMarkup;
+    }
   });
 
   const chart = document.getElementById('cashflowChart');
@@ -2480,14 +2522,12 @@ document.addEventListener('DOMContentLoaded', () => {
     transactionTimeInput.value = nextTransactionDefaults.time;
     autoFilledTransactionTime = nextTransactionDefaults.time;
     document.getElementById('categoryHint').textContent = 'AI ready';
-    if (savedCategoryLearning?.reason === 'limit_reached') {
-      document.getElementById('liveToast').querySelector('.toast-body').textContent = 'Transaction saved. The 500 saved-category rule limit was reached.';
-    } else if (savedCategoryLearning?.reason === 'save_failed') {
-      document.getElementById('liveToast').querySelector('.toast-body').textContent = 'Transaction saved, but the category preference could not be saved. Please try again.';
-    } else {
-      document.getElementById('liveToast').querySelector('.toast-body').textContent = 'Transaction added successfully.';
-    }
-    bootstrap.Toast.getOrCreateInstance(document.getElementById('liveToast')).show();
+    const successMessage = savedCategoryLearning?.reason === 'limit_reached'
+      ? 'Transaction saved. The 500 saved-category rule limit was reached.'
+      : savedCategoryLearning?.reason === 'save_failed'
+        ? 'Transaction saved, but the category preference could not be saved. Please try again.'
+        : 'Transaction added successfully.';
+    showToast(successMessage);
   });
   document.getElementById('merchant').addEventListener('input', (event) => {
     const merchant = event.target.value.trim();
@@ -2634,12 +2674,7 @@ document.addEventListener('DOMContentLoaded', () => {
       loginError.classList.add('d-none');
       loginError.textContent = '';
       forgotPasswordLink.classList.add('d-none');
-      const toast = document.getElementById('liveToast');
-      const toastBody = toast.querySelector('.toast-body');
-      const icon = document.createElement('i');
-      icon.className = 'fa-solid fa-circle-check me-2';
-      toastBody.replaceChildren(icon, document.createTextNode('Password reset successful. You can now sign in with your new password.'));
-      bootstrap.Toast.getOrCreateInstance(toast).show();
+      showToast('Password reset successful. You can now sign in with your new password.');
     } catch (error) {
       alert(error.message);
     }
@@ -2673,7 +2708,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (location.hash === '#goals') await refreshSavingsGoals();
       bootstrap.Modal.getInstance(document.getElementById('loginModal')).hide();
       await showOnboardingIfNeeded();
-      bootstrap.Toast.getOrCreateInstance(document.getElementById('liveToast')).show();
+      showToast('Signed in successfully.');
     } catch (error) {
       const message = error.message || 'Email or password is incorrect.';
       if (error.code === 'email_not_confirmed' || /email not confirmed/i.test(message)) {
