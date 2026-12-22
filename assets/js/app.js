@@ -94,6 +94,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let monthEndForecast = null;
   let activeUser = null;
   let supabaseUserAuthenticated = false;
+  let authSessionResolved = location.protocol === 'file:' || !supabaseClient;
   const updateProAvailability = (enabled) => {
     const upgradeCard = document.querySelector('.upgrade-card');
     if (upgradeCard) upgradeCard.hidden = enabled !== true;
@@ -654,6 +655,34 @@ document.addEventListener('DOMContentLoaded', () => {
       return classifyMerchant(merchant);
     }
   };
+  const setAuthHeader = (user) => {
+    const signInButton = document.querySelector('.signin-btn');
+    const accountButton = document.querySelector('.account-btn');
+    signInButton.hidden = false;
+    signInButton.textContent = user ? 'Sign out' : 'Sign in';
+    accountButton.hidden = Boolean(user);
+    if (user) {
+      signInButton.removeAttribute('data-bs-toggle');
+      signInButton.removeAttribute('data-bs-target');
+    } else {
+      signInButton.setAttribute('data-bs-toggle', 'modal');
+      signInButton.setAttribute('data-bs-target', '#loginModal');
+    }
+  };
+  const openAuthModalFromHash = () => {
+    if (!authSessionResolved || activeUser) return;
+    const modalId = location.hash === '#signin' ? 'loginModal' : location.hash === '#signup' ? 'accountModal' : null;
+    if (!modalId) return;
+    const modal = document.getElementById(modalId);
+    const otherModal = document.getElementById(modalId === 'loginModal' ? 'accountModal' : 'loginModal');
+    if (otherModal.classList.contains('show')) {
+      otherModal.addEventListener('hidden.bs.modal', () => bootstrap.Modal.getOrCreateInstance(modal).show(), { once: true });
+      bootstrap.Modal.getInstance(otherModal).hide();
+      return;
+    }
+    bootstrap.Modal.getOrCreateInstance(modal).show();
+  };
+  window.addEventListener('hashchange', openAuthModalFromHash);
   const setProfile = (user) => {
     activeUser = user;
     document.getElementById('userAvatar').textContent = user.name.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase();
@@ -665,9 +694,7 @@ document.addEventListener('DOMContentLoaded', () => {
     wave.textContent = '✦';
     greeting.replaceChildren(document.createTextNode(`Welcome, ${user.name.split(' ')[0]} `), wave);
     document.getElementById('sidebarUserName').textContent = user.name;
-    document.querySelector('.signin-btn').textContent = 'Sign out';
-    document.querySelector('.signin-btn').removeAttribute('data-bs-toggle');
-    document.querySelector('.signin-btn').removeAttribute('data-bs-target');
+    setAuthHeader(user);
   };
   const onboardingModal = bootstrap.Modal.getOrCreateInstance(document.getElementById('onboardingModal'));
   const wizardSteps = [...document.querySelectorAll('.wizard-step')];
@@ -2078,12 +2105,18 @@ document.addEventListener('DOMContentLoaded', () => {
   renderTransactions();
   updateSummary();
   if (location.protocol !== 'file:' && supabaseClient) supabaseRequest('session').then(async (result) => {
+    authSessionResolved = true;
     updateProAvailability(result.pro_enabled);
     if (result.requires_verification) {
+      setAuthHeader(null);
       openEmailVerification(result.email, 'Please verify your email first.', true);
       return;
     }
-    if (!result.user) return;
+    if (!result.user) {
+      setAuthHeader(null);
+      openAuthModalFromHash();
+      return;
+    }
     supabaseUserAuthenticated = true;
     setProfile(result.user);
     restoreJarvisConversation(result.user.id);
@@ -2092,8 +2125,15 @@ document.addEventListener('DOMContentLoaded', () => {
     await showOnboardingIfNeeded();
     if (location.hash === '#goals') await refreshSavingsGoals();
   }).catch((error) => {
+    authSessionResolved = true;
+    setAuthHeader(null);
+    openAuthModalFromHash();
     console.error('Supabase session could not be loaded.', error);
   });
+  else {
+    setAuthHeader(null);
+    openAuthModalFromHash();
+  }
 
   menuToggle.addEventListener('click', () => sidebar.classList.toggle('open'));
   document.querySelectorAll('.nav-link').forEach((link) => link.addEventListener('click', () => sidebar.classList.remove('open')));

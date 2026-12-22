@@ -14,6 +14,24 @@ class ProfileDropdownTests(unittest.TestCase):
         self.assertIn('href="#settings"', self.html)
         self.assertIn('id="profileDropdownSignout"', self.html)
 
+    def test_create_account_action_is_hidden_after_profile_load(self):
+        self.assertIn('class="signin-btn" data-bs-toggle="modal" data-bs-target="#loginModal" hidden', self.html)
+        self.assertIn('class="account-btn" data-bs-toggle="modal" data-bs-target="#accountModal" hidden', self.html)
+        self.assertIn('const setAuthHeader = (user) => {', self.app_js)
+        self.assertIn('accountButton.hidden = Boolean(user);', self.app_js)
+        self.assertIn('setAuthHeader(user);', self.app_js)
+        self.assertIn('setAuthHeader(null);', self.app_js)
+
+    def test_landing_auth_links_open_the_matching_dashboard_modal(self):
+        landing = Path(__file__).resolve().parents[1].joinpath('landing.html').read_text(encoding='utf-8')
+        self.assertIn('href="index.html#signin"', landing)
+        self.assertIn('href="index.html#signup"', landing)
+        self.assertIn("location.hash === '#signin' ? 'loginModal'", self.app_js)
+        self.assertIn("location.hash === '#signup' ? 'accountModal'", self.app_js)
+        self.assertIn('if (!authSessionResolved || activeUser) return;', self.app_js)
+        self.assertIn("otherModal.classList.contains('show')", self.app_js)
+        self.assertIn("otherModal.addEventListener('hidden.bs.modal'", self.app_js)
+
     def test_dropdown_and_legacy_signout_share_logout_handler(self):
         self.assertIn('supabaseClient.auth.signOut()', self.app_js)
         self.assertIn("addEventListener('click', signOut)", self.app_js)
